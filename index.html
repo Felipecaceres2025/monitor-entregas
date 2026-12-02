@@ -203,12 +203,16 @@
   .fcline{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line);font-size:13px}
   .fcline:last-child{border-bottom:none}
   .fcline .fcc{font-family:'Archivo Narrow';font-weight:700;color:var(--chestnut)}
-  .mtx{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-  .mtx th,.mtx td{border:1px solid var(--line);padding:6px 9px;font-size:12.5px;text-align:center;white-space:nowrap}
-  .mtx th{font-family:'Archivo Narrow';font-weight:700;background:#F6F2EA;color:var(--ink)}
-  .mtx th.fecha,.mtx td.fecha{text-align:left;font-family:'Archivo Narrow';font-weight:700}
+  .mtxctrls{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .mtxctrls .segmini{margin-left:0}
+  .mtx{border-collapse:separate;border-spacing:0;border-top:1px solid var(--line);border-left:1px solid var(--line);font-variant-numeric:tabular-nums}
+  .mtx th,.mtx td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:3px 7px;font-size:11px;text-align:center;white-space:nowrap}
+  .mtx th{font-family:'Archivo Narrow';font-weight:700;background:#F6F2EA;color:var(--ink);position:sticky;top:0;z-index:1}
+  .mtx th.fecha,.mtx td.fecha{text-align:left;font-family:'Archivo Narrow';font-weight:700;position:sticky;left:0;background:#FBFAF7;z-index:2}
+  .mtx th.fecha{background:#F6F2EA;z-index:3}
   .mtx td.tot,.mtx th.tot{font-weight:700;background:#F6F2EA}
   .mtx tr.totrow td{font-weight:700;background:#EFE7DA}
+  .mtx tr.totrow td.fecha{background:#EFE7DA}
 </style>
 </head>
 <body>
@@ -281,7 +285,7 @@
       <div style="padding:12px 14px 14px"><div id="fcList" class="fcwrap"></div></div>
     </div>
     <div class="card" style="margin-top:18px">
-      <div class="hd"><h2>Matriz: centro × fecha de creación</h2><span class="hint">Lista para capturar y enviar · acota con el rango de fechas</span></div>
+      <div class="hd"><h2>Matriz por fecha de creación</h2><span class="hint">Para capturar · Mes entra en una foto; Semana/Día dan más detalle</span><div class="mtxctrls"><div class="segmini" id="mtxGrain"><button data-mg="dia">Día</button><button data-mg="semana">Semana</button><button data-mg="mes">Mes</button></div><div class="segmini" id="mtxMode"><button data-mt="centro">Centro</button><button data-mt="almacen">Almacén</button></div></div></div>
       <div id="mtxCap" class="histcap"></div>
       <div style="padding:0 14px 14px;overflow-x:auto"><div id="mtx"></div></div>
     </div>
@@ -319,6 +323,8 @@ let TRAS=[], CENTROS=[], ALMACENES=[], chart=null, HIST=null, chartHist=null, ch
 let FDESDE='', FHASTA='';
 const inRange=iso=>(!FDESDE||iso>=FDESDE)&&(!FHASTA||iso<=FHASTA);
 let ORIG_MODE='centro';
+let MTX_MODE='centro';
+let MTX_GRAIN='mes';
 const PAL=['#7A4A28','#C98A3A','#2F8F5B','#C4432B','#3E6F8E','#8E5B9F','#B07A2E','#4C8C7A','#A23E5B','#6B8E3E','#8B6F47','#5B7BB4','#C77D53','#7E9B4A'];
 
 const mq = window.matchMedia('(max-width:720px)');
@@ -577,35 +583,51 @@ function renderListaFC(){
   box.querySelectorAll('.fchead').forEach(h=>h.onclick=()=>h.parentElement.classList.toggle('open'));
 }
 
+const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function grainKey(d){
+  if(MTX_GRAIN==='mes')return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  if(MTX_GRAIN==='semana'){const x=new Date(d);const off=(x.getDay()+6)%7;x.setDate(x.getDate()-off);return isoLocal(x);}
+  return isoLocal(d);
+}
+function grainLabel(key){
+  const q=key.split('-');
+  if(MTX_GRAIN==='mes')return MESES[+q[1]-1]+' '+q[0].slice(2);
+  if(MTX_GRAIN==='semana')return 'sem '+q[2]+'/'+q[1];
+  return q[2]+'/'+q[1]+'/'+q[0].slice(2);
+}
 function renderMatriz(){
   const cap=$('#mtxCap');const box=$('#mtx');if(!box)return;
+  document.querySelectorAll('#mtxMode button').forEach(b=>b.classList.toggle('on',b.dataset.mt===MTX_MODE));
+  document.querySelectorAll('#mtxGrain button').forEach(b=>b.classList.toggle('on',b.dataset.mg===MTX_GRAIN));
   const data=snapEnRango();
-  const centros=[...new Set(data.map(t=>t.centro||'—'))].sort();
-  const byDate={};
+  const colOf=t=>MTX_MODE==='almacen'?((t.centro?t.centro+'·':'')+t.almacen):(t.centro||'—');
+  const cols=[...new Set(data.map(colOf))].sort();
+  const byK={};
   for(const t of data){
     const hasF=(t.fecha instanceof Date && !isNaN(t.fecha));
-    const key=hasF?isoLocal(t.fecha):'sinfecha';
-    const g=byDate[key]||(byDate[key]={cel:{},total:0,label:hasF?t.fecha.toLocaleDateString('es-CL',{day:'2-digit',month:'2-digit',year:'2-digit'}):'Sin fecha'});
-    const c=t.centro||'—'; g.cel[c]=(g.cel[c]||0)+1; g.total++;
+    const key=hasF?grainKey(t.fecha):'sinfecha';
+    const g=byK[key]||(byK[key]={cel:{},total:0,label:hasF?grainLabel(key):'Sin fecha'});
+    const c=colOf(t); g.cel[c]=(g.cel[c]||0)+1; g.total++;
   }
-  let keys=Object.keys(byDate).sort((a,b)=> a==='sinfecha'?1:b==='sinfecha'?-1:b.localeCompare(a));
+  let keys=Object.keys(byK).sort((a,b)=> a==='sinfecha'?1:b==='sinfecha'?-1:b.localeCompare(a));
   if(!keys.length){box.innerHTML='<div style="padding:20px;text-align:center;color:var(--muted)">Sin datos para el filtro/período.</div>';cap.innerHTML='';return;}
-  const ranged=(FDESDE||FHASTA);let truncated=false;
-  if(!ranged && keys.length>20){keys=keys.slice(0,20);truncated=true;}
-  let maxCell=0;keys.forEach(k=>centros.forEach(c=>{const v=byDate[k].cel[c]||0;if(v>maxCell)maxCell=v;}));
-  const colTot={};centros.forEach(c=>colTot[c]=0);let grand=0;
-  const head='<tr><th class="fecha">Fecha</th>'+centros.map(c=>`<th>${c}</th>`).join('')+'<th class="tot">Total</th></tr>';
+  let maxCell=0;keys.forEach(k=>cols.forEach(c=>{const v=byK[k].cel[c]||0;if(v>maxCell)maxCell=v;}));
+  const colTot={};cols.forEach(c=>colTot[c]=0);let grand=0;
+  const head='<tr><th class="fecha">Fecha</th>'+cols.map(c=>`<th>${c}</th>`).join('')+'<th class="tot">Total</th></tr>';
   const body=keys.map(k=>{
-    const g=byDate[k];let rowTot=0;
-    const tds=centros.map(c=>{const v=g.cel[c]||0;rowTot+=v;colTot[c]+=v;const a=v>0?(0.10+0.80*(v/maxCell)):0;const col=a>0.55?'#fff':'var(--ink)';return `<td style="${v>0?`background:rgba(122,74,40,${a.toFixed(2)});color:${col}`:''}">${v>0?NF.format(v):''}</td>`;}).join('');
+    const g=byK[k];let rowTot=0;
+    const tds=cols.map(c=>{const v=g.cel[c]||0;rowTot+=v;colTot[c]+=v;const a=v>0?(0.10+0.80*(v/maxCell)):0;const col=a>0.55?'#fff':'var(--ink)';return `<td style="${v>0?`background:rgba(122,74,40,${a.toFixed(2)});color:${col}`:''}">${v>0?NF.format(v):''}</td>`;}).join('');
     grand+=rowTot;
     return `<tr><td class="fecha">${g.label}</td>${tds}<td class="tot">${NF.format(rowTot)}</td></tr>`;
   }).join('');
-  const foot='<tr class="totrow"><td class="fecha">Total</td>'+centros.map(c=>`<td>${NF.format(colTot[c])}</td>`).join('')+`<td class="tot">${NF.format(grand)}</td></tr>`;
+  const foot='<tr class="totrow"><td class="fecha">Total</td>'+cols.map(c=>`<td>${NF.format(colTot[c])}</td>`).join('')+`<td class="tot">${NF.format(grand)}</td></tr>`;
   box.innerHTML=`<table class="mtx"><thead>${head}</thead><tbody>${body}${foot}</tbody></table>`;
   const alc=(CENTROS.length||ALMACENES.length)?' · filtrado':'';
-  const periodo=ranged?`Período: ${FDESDE?fmtDia(FDESDE):'…'} a ${FHASTA?fmtDia(FHASTA):'…'}`:(truncated?'Últimas 20 fechas (acota con el rango)':'Todas las fechas');
-  cap.innerHTML=`<span class="hnow"><b class="num">${NF.format(grand)}</b> pendientes${alc}</span><span class="delta flat">${periodo}</span>`;
+  const nivel=MTX_MODE==='almacen'?'almacén':'centro';
+  const gl=MTX_GRAIN==='mes'?'por mes':MTX_GRAIN==='semana'?'por semana':'por día';
+  const ranged=(FDESDE||FHASTA);
+  const periodo=ranged?`${FDESDE?fmtDia(FDESDE):'…'} a ${FHASTA?fmtDia(FHASTA):'…'}`:'todo';
+  cap.innerHTML=`<span class="hnow"><b class="num">${NF.format(grand)}</b> pendientes${alc}</span><span class="delta flat">Por ${nivel} · ${gl} · ${keys.length} fila${keys.length===1?'':'s'} · ${periodo}</span>`;
 }
 
 function renderResumen(data){
@@ -683,6 +705,8 @@ $('#fDesde').onchange=()=>{FDESDE=$('#fDesde').value;render();};
 $('#fHasta').onchange=()=>{FHASTA=$('#fHasta').value;render();};
 $('#fClear').onclick=()=>{FDESDE='';FHASTA='';$('#fDesde').value='';$('#fHasta').value='';render();};
 document.querySelectorAll('#origMode button').forEach(b=>b.onclick=()=>{ORIG_MODE=b.dataset.m;renderOrigen();});
+document.querySelectorAll('#mtxMode button').forEach(b=>b.onclick=()=>{MTX_MODE=b.dataset.mt;renderMatriz();});
+document.querySelectorAll('#mtxGrain button').forEach(b=>b.onclick=()=>{MTX_GRAIN=b.dataset.mg;renderMatriz();});
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));t.classList.add('active');$('#panel-'+t.dataset.tab).classList.add('active');{const tb=t.dataset.tab;requestAnimationFrame(()=>{if(tb==='resumen'&&chart)chart.resize();if(tb==='evolucion'){if(chartHist)chartHist.resize();if(chartOrigen)chartOrigen.resize();if(chartRank)chartRank.resize();}});}});
 updateSeg();
 loadPublished();
