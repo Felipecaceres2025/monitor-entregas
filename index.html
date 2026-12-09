@@ -219,6 +219,10 @@
 
 <header class="rail">
   <div class="brand"><span class="mark">Castaño</span><span class="sub">Monitor de traslados en tránsito</span></div>
+  <div class="seg" id="gerSeg" title="Separar por gerencia">
+    <button data-g="sc">Supply Chain</button>
+    <button data-g="ind">Industrial (PR)</button>
+  </div>
   <div class="spacer"></div>
   <div class="seg" id="viewSeg" title="Elige cómo se ve el reporte">
     <button data-v="desktop">🖥 Escritorio</button>
@@ -320,6 +324,10 @@ const $ = s=>document.querySelector(s);
 const norm = s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
 const FILE='monitor_de_entregas.xlsx';
 let TRAS=[], CENTROS=[], ALMACENES=[], chart=null, HIST=null, chartHist=null, chartOrigen=null, chartRank=null;
+let ALL_TRAS=[], HIST_ALL=null, GERENCIA='sc';
+const isPR=a=>/^PR/i.test(String(a==null?'':a).trim());
+function updateGerSeg(){document.querySelectorAll('#gerSeg button').forEach(b=>b.classList.toggle('on',b.dataset.g===GERENCIA));}
+function applyGerencia(){updateGerSeg();TRAS=ALL_TRAS.filter(t=>isPR(t.almacen)===(GERENCIA==='ind'));if(HIST_ALL)HIST=HIST_ALL.filter(r=>isPR(r.almacen)===(GERENCIA==='ind'));CENTROS=[];ALMACENES=[];render();}
 let FDESDE='', FHASTA='';
 const inRange=iso=>(!FDESDE||iso>=FDESDE)&&(!FHASTA||iso<=FHASTA);
 let ORIG_MODE='centro';
@@ -432,7 +440,7 @@ function render(){
 
 function fmtDia(iso){const q=String(iso).split('-');return q.length===3?q[2]+'/'+q[1]:iso;}
 function parseHistCSV(txt){const L=String(txt).trim().split(/\r?\n/);if(L.length<2)return[];const H=L[0].split(',').map(x=>x.trim().toLowerCase());const iF=H.indexOf('fecha'),iC=H.indexOf('centro'),iA=H.indexOf('almacen'),iP=H.indexOf('pendientes'),iL=H.indexOf('lineas');const out=[];for(let i=1;i<L.length;i++){const c=L[i].split(',');if(iF<0||!c[iF])continue;out.push({fecha:c[iF].trim(),centro:iC>=0?String(c[iC]||'').trim():'',almacen:iA>=0?String(c[iA]||'').trim():'',pend:+(c[iP]||0),lin:+(c[iL]||0)});}return out;}
-async function loadHistorico(){try{const r=await fetch('historico.csv?v='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;HIST=parseHistCSV(await r.text());}catch(e){HIST=[];}renderHist();}
+async function loadHistorico(){try{const r=await fetch('historico.csv?v='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;HIST_ALL=parseHistCSV(await r.text());}catch(e){HIST_ALL=[];}HIST=HIST_ALL.filter(r=>isPR(r.almacen)===(GERENCIA==='ind'));renderHist();}
 function renderHist(){
   const cap=$('#histCap');const cv=$('#chartHist');if(!cv)return;
   if(!HIST||!HIST.length){
@@ -695,11 +703,12 @@ function renderRows(){
 
 function show(v){$('#loader').classList.toggle('hidden',v!=='loader');$('#empty').classList.toggle('hidden',v!=='empty');$('#app').style.display=v==='app'?'block':'none';}
 function stamp(d,src){const x=d||new Date();$('#stamp').innerHTML=`<b>Datos al ${x.toLocaleDateString('es-CL',{day:'2-digit',month:'long',year:'numeric'})}</b>`+(src==='local'?' · archivo local':` · ${x.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})}`);}
-function ingest(buf,when,src){try{const wb=XLSX.read(buf,{type:'array',cellDates:true});TRAS=parse(wb);if(!TRAS.length){show('empty');return;}CENTROS=[];ALMACENES=[];stamp(when,src);show('app');render();loadHistorico();}catch(e){console.error(e);show('empty');}}
+function ingest(buf,when,src){try{const wb=XLSX.read(buf,{type:'array',cellDates:true});ALL_TRAS=parse(wb);if(!ALL_TRAS.length){show('empty');return;}GERENCIA='sc';CENTROS=[];ALMACENES=[];stamp(when,src);show('app');applyGerencia();loadHistorico();}catch(e){console.error(e);show('empty');}}
 async function loadPublished(){show('loader');try{const res=await fetch(FILE+'?v='+Date.now(),{cache:'no-store'});if(!res.ok)throw 0;const lm=res.headers.get('last-modified');ingest(await res.arrayBuffer(),lm?new Date(lm):new Date(),'remote');}catch(e){show('empty');}}
 function pickFile(f){if(!f)return;const r=new FileReader();r.onload=e=>ingest(e.target.result,new Date(f.lastModified),'local');r.readAsArrayBuffer(f);}
 
 document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{manualMode=b.dataset.v;IS_MOBILE=effMobile();if(TRAS.length)render();else updateSeg();});
+document.querySelectorAll('#gerSeg button').forEach(b=>b.onclick=()=>{GERENCIA=b.dataset.g;if(ALL_TRAS.length)applyGerencia();else updateGerSeg();});
 $('#q').oninput=renderRows;$('#sort').onchange=renderRows;
 $('#fDesde').onchange=()=>{FDESDE=$('#fDesde').value;render();};
 $('#fHasta').onchange=()=>{FHASTA=$('#fHasta').value;render();};
